@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Missing Pattern</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 20px;
+      text-align: center;
+    }
+    .top-bar {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+    }
+    .sound-btn {
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      padding: 8px 14px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    .sound-btn:hover { background: #334155; }
+    h1 { margin: 0 0 8px; font-size: 1.7rem; }
+    p { margin: 0 0 18px; color: #94a3b8; font-size: 0.95rem; }
+    .stats {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 18px;
+      font-weight: bold;
+      font-size: 1rem;
+    }
+    .stats span {
+      background: #1e293b;
+      padding: 8px 14px;
+      border-radius: 10px;
+    }
+    .grid {
+      display: grid;
+      gap: 10px;
+      margin-bottom: 20px;
+      justify-content: center;
+    }
+    .cell {
+      background: #1e293b;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: transform 0.15s, background 0.2s;
+      border: 2px solid #334155;
+    }
+    .cell:active { transform: scale(0.95); }
+    .cell.active {
+      background: #38bdf8;
+      border-color: #7dd3fc;
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.6);
+    }
+    .cell.correct {
+      background: #22c55e;
+      border-color: #86efac;
+    }
+    .cell.wrong {
+      background: #ef4444;
+      border-color: #fca5a5;
+    }
+    #startBtn {
+      background: #38bdf8;
+      color: #0f172a;
+      border: none;
+      padding: 12px 26px;
+      font-size: 1rem;
+      font-weight: bold;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    #startBtn:hover { background: #7dd3fc; }
+    #status {
+      min-height: 24px;
+      margin-bottom: 14px;
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="top-bar">
+    <button class="sound-btn" id="soundBtn">🔊 Sound: ON</button>
+  </div>
+
+  <h1>Missing Pattern</h1>
+  <p>Watch the squares that light up, then click them again before time runs out!</p>
+
+  <div class="stats">
+    <span>Level: <strong id="level">1</strong></span>
+    <span>Best: <strong id="best">0</strong></span>
+    <span>Time: <strong id="timer">--</strong>s</span>
+  </div>
+
+  <div id="status">Click "Start Game"</div>
+
+  <div class="grid" id="grid"></div>
+
+  <button id="startBtn">Start Game</button>
+
+  <script>
+    const gridEl = document.getElementById('grid');
+    const statusEl = document.getElementById('status');
+    const levelEl = document.getElementById('level');
+    const bestEl = document.getElementById('best');
+    const timerEl = document.getElementById('timer');
+    const startBtn = document.getElementById('startBtn');
+    const soundBtn = document.getElementById('soundBtn');
+
+    let level = 1;
+    let best = Number(localStorage.getItem('memory_best') || 0);
+    let pattern = [];
+    let userSelections = [];
+    let canClick = false;
+    let cells = [];
+
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    let timerInterval = null;
+    let timeLeft = 0;
+
+    bestEl.textContent = best;
+
+    function playTone(freq, duration, type = 'sine', delay = 0, volume = 0.14) {
+      if (!soundEnabled) return;
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+
+      const startTime = audioCtx.currentTime + delay;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, startTime);
+
+      gain.gain.setValueAtTime(volume, startTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+
+      osc.start(startTime);
+      osc.stop(startTime + duration);
+    }
+
+    function playShowSound() {
+      playTone(440, 0.18, 'sine', 0, 0.12);
+    }
+
+    function playCorrectSound(stepIndex) {
+      const pitch = 520 + stepIndex * 45;
+      playTone(pitch, 0.14, 'triangle', 0, 0.14);
+    }
+
+    function playWinSound() {
+      playTone(587.33, 0.15, 'triangle', 0, 0.15);
+      playTone(783.99, 0.25, 'triangle', 0.14, 0.15);
+    }
+
+    function playLoseSound() {
+      playTone(260, 0.22, 'sawtooth', 0, 0.12);
+      playTone(185, 0.3, 'sawtooth', 0.18, 0.12);
+    }
+
+    soundBtn.addEventListener('click', () => {
+      soundEnabled = !soundEnabled;
+      soundBtn.textContent = soundEnabled ? '🔊 Sound: ON' : '🔇 Sound: OFF';
+      if (soundEnabled) {
+        playTone(620, 0.1, 'sine', 0, 0.1);
+      }
+    });
+
+    function startTimer(seconds) {
+      clearInterval(timerInterval);
+      timeLeft = seconds;
+      timerEl.textContent = timeLeft;
+
+      timerInterval = setInterval(() => {
+        timeLeft--;
+        timerEl.textContent = timeLeft;
+
+        if (timeLeft <= 3 && timeLeft > 0) {
+          playTone(880, 0.08, 'sine', 0, 0.08);
+        }
+
+        if (timeLeft <= 0) {
+          clearInterval(timerInterval);
+          if (canClick) {
+            canClick = false;
+            playLoseSound();
+            pattern.forEach(idx => cells[idx].classList.add('active'));
+            statusEl.textContent = `Time's up on level ${level}!`;
+            startBtn.textContent = 'Play Again';
+            startBtn.style.display = 'inline-block';
+          }
+        }
+      }, 1000);
+    }
+
+    function stopTimer() {
+      clearInterval(timerInterval);
+      timerEl.textContent = '--';
+    }
+
+    function getGridSize(currentLevel) {
+      if (currentLevel <= 2) return 3;
+      if (currentLevel <= 5) return 4;
+      if (currentLevel <= 8) return 5;
+      return 6;
+    }
+
+    function buildGrid(size) {
+      gridEl.innerHTML = '';
+      const maxBoardWidth = Math.min(window.innerWidth - 40, 380);
+      const gap = 10;
+      const cellSize = Math.floor((maxBoardWidth - gap * (size - 1)) / size);
+
+      gridEl.style.gridTemplateColumns = `repeat(${size}, ${cellSize}px)`;
+      gridEl.style.gap = `${gap}px`;
+
+      const totalCells = size * size;
+      for (let i = 0; i < totalCells; i++) {
+        const cell = document.createElement('div');
+        cell.className = 'cell';
+        cell.style.width = `${cellSize}px`;
+        cell.style.height = `${cellSize}px`;
+        cell.dataset.index = i;
+        cell.addEventListener('click', () => handleCellClick(i, cell));
+        gridEl.appendChild(cell);
+      }
+
+      cells = Array.from(document.querySelectorAll('.cell'));
+    }
+
+    buildGrid(3);
+
+    startBtn.addEventListener('click', () => {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      playTone(620, 0.12, 'sine', 0, 0.12);
+
+      level = 1;
+      levelEl.textContent = level;
+      startBtn.style.display = 'none';
+      nextRound();
+    });
+
+    function nextRound() {
+      stopTimer();
+      canClick = false;
+      userSelections = [];
+      pattern = [];
+
+      const size = getGridSize(level);
+      buildGrid(size);
+
+      const totalCells = size * size;
+      const count = Math.min(2 + level, totalCells - 2, 12);
+
+      while (pattern.length < count) {
+        const rand = Math.floor(Math.random() * totalCells);
+        if (!pattern.includes(rand)) pattern.push(rand);
+      }
+
+      statusEl.textContent = `Focus closely... (${size}x${size} grid)`;
+
+      setTimeout(() => {
+        pattern.forEach(idx => cells[idx].classList.add('active'));
+        playShowSound();
+      }, 400);
+
+      setTimeout(() => {
+        pattern.forEach(idx => cells[idx].classList.remove('active'));
+        statusEl.textContent = `Your turn! Select ${count} squares`;
+        canClick = true;
+        const roundTime = Math.max(5, 4 + count);
+        startTimer(roundTime);
+      }, 1500);
+    }
+
+    function handleCellClick(index, cell) {
+      if (!canClick || userSelections.includes(index)) return;
+
+      if (pattern.includes(index)) {
+        cell.classList.add('correct');
+        userSelections.push(index);
+        playCorrectSound(userSelections.length);
+
+        if (userSelections.length === pattern.length) {
+          stopTimer();
+          canClick = false;
+          playWinSound();
+          if (level > best) {
+            best = level;
+            localStorage.setItem('memory_best', best);
+            bestEl.textContent = best;
+          }
+          level++;
+          levelEl.textContent = level;
+          statusEl.textContent = 'Great job! Next level...';
+          setTimeout(nextRound, 900);
+        }
+      } else {
+        stopTimer();
+        cell.classList.add('wrong');
+        canClick = false;
+        playLoseSound();
+        pattern.forEach(idx => cells[idx].classList.add('active'));
+        statusEl.textContent = `You lost on level ${level}!`;
+        startBtn.textContent = 'Play Again';
+        startBtn.style.display = 'inline-block';
+      }
+    }
+  </script>
+</body>
+</html>
