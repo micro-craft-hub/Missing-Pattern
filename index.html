@@ -1,7 +1,13 @@
 <!DOCTYPE html>
 <html lang="en" dir="ltr">
 <head>
-  <title>Missing Pattern — Browser Game</title>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=GTM-MHJ48VBQ"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'GTM-MHJ48VBQ');
+</script>
 <meta name="description" content="Play Missing Pattern online in your browser. Spot the pattern, stay focused, and beat each round directly on GitHub Pages.">
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -80,6 +86,7 @@
       border-color: #fca5a5;
     }
     #startBtn {
+
       background: #38bdf8;
       color: #0f172a;
       border: none;
@@ -89,6 +96,7 @@
       border-radius: 10px;
       cursor: pointer;
       transition: background 0.2s;
+      gtag('event' , 'game_start');
     }
     #startBtn:hover { background: #7dd3fc; }
     #status {
